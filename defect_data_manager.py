@@ -1,73 +1,93 @@
 import os
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, timedelta
 
 class DefectDataManager():
+    """管理缺陷检测数据的存储和统计"""
+    
     def __init__(self):
         self.DEFECT_DATA_FILENAME = 'defect_data.csv'
-        # 更新列名以匹配图片1.png中的格式
-        self.COLUMN_NAMES = ['图片路径', '时间', '类型', '置信度', 'x1', 'y1', 'x2', 'y2']
+        self.COLUMN_NAMES = ['时间', '类型', '置信度', 'x1', 'y1', 'x2', 'y2']
         
+        # 检查并加载数据文件
         if os.path.isfile(self.DEFECT_DATA_FILENAME):
             self.defect_data = pd.read_csv(self.DEFECT_DATA_FILENAME)
+            # 将dirty统一转换为dirt
+            self.defect_data['类型'] = self.defect_data['类型'].replace('dirty', 'dirt')
         else:
             self.defect_data = pd.DataFrame(columns=self.COLUMN_NAMES)
     
-    def add_defect_data(self, image_path, defect_type, confidence, bbox):
-        """
-        添加缺陷数据到DataFrame
+    def add_defect_records(self, records):
+        # 添加带时间戳的新缺陷记录
+        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        new_records = []
+        for record in records:
+            new_record = {
+                '时间': current_time,
+                '类型': record['type'],
+                '置信度': record['confidence'],
+                'x1': record['x1'],
+                'y1': record['y1'],
+                'x2': record['x2'],
+                'y2': record['y2']
+            }
+            new_records.append(new_record)
         
-        参数:
-            image_path: 图片路径
-            defect_type: 缺陷类型(str)
-            confidence: 置信度(float)
-            bbox: 边界框坐标(tuple/list) - (x1, y1, x2, y2)
-        """
-        # 获取当前时间
-        current_time = datetime.now().strftime("%Y/%m/%d %H:%M")
-        
-        # 创建新记录 - 按照图片1.png中的格式
-        new_record = {
-            '图片路径': image_path,
-            '时间': current_time,
-            '类型': defect_type,
-            '置信度': confidence,
-            'x1': bbox[0],
-            'y1': bbox[1],
-            'x2': bbox[2],
-            'y2': bbox[3]
-        }
-        
-        # 添加到DataFrame
-        self.defect_data = pd.concat([
-            self.defect_data,
-            pd.DataFrame([new_record])
-        ], ignore_index=True)
+        # 合并到数据集
+        new_df = pd.DataFrame(new_records, columns=self.COLUMN_NAMES)
+        if not new_df.empty:
+            if self.defect_data.empty:
+                self.defect_data = new_df
+            else:
+                self.defect_data = pd.concat([self.defect_data, new_df], ignore_index=True)
     
     def save_defect_data(self):
-        """保存缺陷数据到CSV文件"""
-        self.defect_data.to_csv(self.DEFECT_DATA_FILENAME, index=False, sep='\t')  # 使用制表符分隔符
-        print(f"缺陷数据已保存到 {self.DEFECT_DATA_FILENAME}")
+        # 保存数据到CSV文件
+        self.defect_data.to_csv(self.DEFECT_DATA_FILENAME, index=False)
+
+    def get_inspection_count(self):
+        # 获取唯一检测时间点数量
+        return self.defect_data['时间'].nunique()
+
+    def get_total_defect_count(self):
+        # 获取所有缺陷总数
+        defect_data = self.defect_data.query('类型 in ["dirt", "scratch"]')  # 修改为dirt
+        return len(defect_data)
+    
+    def get_cap_count(self):
+        # 获取瓶盖检测数量
+        return self.defect_data.query('类型=="cap"')['置信度'].count()
+    
+    def get_dirt_count(self):  # 修改为dirt
+        # 获取污渍缺陷数量
+        return self.defect_data.query('类型=="dirt"')['置信度'].count()  # 修改为dirt
+    
+    def get_scratch_count(self):
+        # 获取划痕缺陷数量
+        return self.defect_data.query('类型=="scratch"')['置信度'].count()
+    
+    def get_dirt_in_timerange(self, start_ts, end_ts, freq):  # 修改为dirt
+        # 获取时间范围内的污渍统计数据
+        if not pd.api.types.is_datetime64_any_dtype(self.defect_data['时间']):
+            self.defect_data['时间'] = pd.to_datetime(self.defect_data['时间'])
+        time_mask = (self.defect_data['时间'] >= start_ts) & (self.defect_data['时间'] <= end_ts)
+        type_mask = (self.defect_data['类型'] == "dirt")  # 修改为dirt
+        filtered = self.defect_data[time_mask & type_mask]
+        return filtered.groupby(pd.Grouper(key='时间', freq=freq))['类型'].count()
+    
+    def get_scratch_in_timerange(self, start_ts, end_ts, freq):
+        # 获取时间范围内的划痕统计数据
+        if not pd.api.types.is_datetime64_any_dtype(self.defect_data['时间']):
+            self.defect_data['时间'] = pd.to_datetime(self.defect_data['时间'])
+        time_mask = (self.defect_data['时间'] >= start_ts) & (self.defect_data['时间'] <= end_ts)
+        type_mask = (self.defect_data['类型'] == "scratch")
+        filtered = self.defect_data[time_mask & type_mask]
+        return filtered.groupby(pd.Grouper(key='时间', freq=freq))['类型'].count()
 
 if __name__ == "__main__":
     # 测试代码
     defect_data_manager = DefectDataManager()
-    
-    # 添加测试数据 - 模拟图片1.png中的格式
-    defect_data_manager.add_defect_data(
-        image_path="images/original/2024-05-27-15-00-00-orig.jpg",
-        defect_type="cap",
-        confidence=0.940852,
-        bbox=(169, 446, 401, 401)
-    )
-    
-    defect_data_manager.add_defect_data(
-        image_path="images/original/2024-05-27-15-00-00-orig.jpg",
-        defect_type="dirt",
-        confidence=0.891724,
-        bbox=(240, 392, 311, 311)
-    )
-    
-    # 保存数据
+    start_ts = datetime.now() - timedelta(days=2)
+    end_ts = datetime.now()
+    t = defect_data_manager.get_dirt_in_timerange(start_ts, end_ts, '5min')  # 修改为dirt
     defect_data_manager.save_defect_data()
-    print(defect_data_manager.defect_data)
